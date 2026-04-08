@@ -1,0 +1,26 @@
+{
+  "skill_id": "enclosure-v1",
+  "name": "Electronics Enclosure",
+  "version": "1.0.0",
+  "description": "Design enclosures for PCBs and electronic components. Supports lid+base, snap-fits, port cutouts, ventilation, and mounting posts.",
+  "author": "B-10 Core",
+  "entry_point": "b10.skills.builtins.enclosure.enclosure_skill",
+  "constraints": {
+    "wall_thickness": { "min": 1.2, "max": 5.0, "unit": "mm" },
+    "tolerance": { "min": 0.1, "max": 0.5, "unit": "mm" },
+    "snap_fit_interference": { "min": 0.05, "max": 0.3, "unit": "mm" },
+    "min_vent_spacing": { "min": 1.5, "unit": "mm" }
+  },
+  "materials": ["PLA", "ABS", "PETG", "ASA", "Nylon"],
+  "manufacturing": ["FDM", "SLA", "SLS"],
+  "required_inputs": ["inner_length", "inner_width", "inner_height"],
+  "tools": [
+    "create_enclosure_base",
+    "create_enclosure_lid",
+    "add_port_cutout",
+    "add_ventilation_slots",
+    "add_mounting_post",
+    "add_snap_fit",
+    "add_pcb_standoff"
+  ]
+}

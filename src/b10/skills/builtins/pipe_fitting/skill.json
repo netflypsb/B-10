@@ -1,0 +1,22 @@
+{
+  "skill_id": "pipe-fitting-v1",
+  "name": "Pipe Fitting & Connector",
+  "version": "1.0.0",
+  "description": "Design pipe connectors, adapters, elbows, tees, and reducers. Supports standard pipe sizes and press-fit tolerances.",
+  "author": "B-10 Core",
+  "entry_point": "b10.skills.builtins.pipe_fitting.pipe_fitting_skill",
+  "constraints": {
+    "wall_thickness": { "min": 2.0, "unit": "mm" },
+    "press_fit_interference": { "min": 0.1, "max": 0.4, "unit": "mm" },
+    "min_print_feature": { "min": 0.8, "unit": "mm" }
+  },
+  "materials": ["PETG", "ABS", "Nylon", "PP"],
+  "manufacturing": ["FDM", "SLS"],
+  "tools": [
+    "create_straight_connector",
+    "create_elbow",
+    "create_tee",
+    "create_reducer",
+    "create_flange"
+  ]
+}

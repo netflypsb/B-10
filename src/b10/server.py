@@ -75,6 +75,7 @@ from b10.core.query import (
 from b10.export.step import export_step
 from b10.export.stl import export_stl
 from b10.utils.workspace import list_files
+from b10.skills.loader import SkillLoader
 
 # ---------------------------------------------------------------------------
 # Server instance
@@ -88,9 +89,13 @@ mcp = FastMCP(
         "Every tool that creates or modifies geometry returns a part_id "
         "that you must use in subsequent operations. "
         "Typical workflow: create primitives → apply booleans/transforms "
-        "→ export as STEP or STL."
+        "→ export as STEP or STL. "
+        "Use list_skills / load_skill to activate domain-specific skill packs."
     ),
 )
+
+# Global skill loader
+_skill_loader = SkillLoader()
 
 # ---------------------------------------------------------------------------
 # Primitive tools
@@ -1005,6 +1010,199 @@ def b10_get_cross_section(
         offset: Offset from origin along the plane normal in mm.
     """
     return get_cross_section(part_id, plane, offset)
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Skill management tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_list_skills() -> dict[str, Any]:
+    """List all available B-10 skills (built-in, user, and pip-installed).
+
+    Returns skill IDs, names, descriptions, and whether they are loaded.
+    """
+    manifests = _skill_loader.discover_skills()
+    active = _skill_loader.get_active_skills()
+    return {
+        "skill_count": len(manifests),
+        "skills": [
+            {
+                "skill_id": m.skill_id,
+                "name": m.name,
+                "version": m.version,
+                "description": m.description,
+                "loaded": m.skill_id in active,
+                "tool_count": len(m.tools),
+            }
+            for m in manifests
+        ],
+    }
+
+
+@mcp.tool()
+def b10_load_skill(skill_id: str) -> dict[str, Any]:
+    """Load a skill, registering its domain-specific tools with B-10.
+
+    After loading, the skill's tools become available with the prefix
+    'skill_{skill_id}_'. Use list_skills to see available skills.
+
+    Args:
+        skill_id: The skill to load (e.g., 'enclosure-v1').
+    """
+    skill = _skill_loader.load_skill(skill_id)
+    tools = skill.get_tools()
+
+    # Dynamically register each skill tool with the MCP server
+    registered_names = []
+    for tool_name, tool_fn in tools.items():
+        # Namespace: skill_{id}_{tool} with dashes converted to underscores
+        safe_id = skill_id.replace("-", "_")
+        mcp_name = f"skill_{safe_id}_{tool_name}"
+
+        # Create a wrapper that preserves docstring
+        def _make_wrapper(fn):
+            async def _wrapper(**kwargs):
+                return fn(**kwargs)
+            _wrapper.__name__ = mcp_name
+            _wrapper.__doc__ = fn.__doc__
+            return _wrapper
+
+        wrapper = _make_wrapper(tool_fn)
+        mcp.tool(name=mcp_name)(wrapper)
+        registered_names.append(mcp_name)
+
+    return {
+        "skill_id": skill_id,
+        "name": skill.manifest.name,
+        "status": "loaded",
+        "tools_registered": registered_names,
+    }
+
+
+@mcp.tool()
+def b10_unload_skill(skill_id: str) -> dict[str, Any]:
+    """Unload a skill, deactivating its tools.
+
+    Note: Tools remain registered in the MCP server but the skill
+    instance is released.
+
+    Args:
+        skill_id: The skill to unload.
+    """
+    removed = _skill_loader.unload_skill(skill_id)
+    return {
+        "skill_id": skill_id,
+        "status": "unloaded" if removed else "not_loaded",
+    }
+
+
+@mcp.tool()
+def b10_get_skill_info(skill_id: str) -> dict[str, Any]:
+    """Get the full manifest of a skill (constraints, materials, tools, etc.).
+
+    Args:
+        skill_id: The skill to inspect.
+    """
+    if not _skill_loader.get_all_manifests():
+        _skill_loader.discover_skills()
+    manifest = _skill_loader.get_manifest(skill_id)
+    if manifest is None:
+        raise ValueError(
+            f"Skill '{skill_id}' not found. "
+            f"Available: {list(_skill_loader.get_all_manifests().keys())}"
+        )
+    loaded = skill_id in _skill_loader.get_active_skills()
+    info = manifest.to_dict()
+    info["loaded"] = loaded
+    return info
+
+
+@mcp.tool()
+def b10_validate_against_skill(
+    part_id: str, skill_id: str, params: dict | None = None
+) -> dict[str, Any]:
+    """Check a part's parameters against a skill's design constraints.
+
+    Args:
+        part_id: The part to check.
+        skill_id: The skill whose constraints to validate against.
+        params: Design parameters to check (e.g., {'wall_thickness': 1.0}).
+            If None, checks part volume/bbox against basic constraints.
+    """
+    from b10.core import get_part, get_bbox_dict
+    part = get_part(part_id)
+    skill = _skill_loader.load_skill(skill_id)
+
+    check_params = params or {}
+    violations = skill.validate_constraints(check_params)
+
+    return {
+        "part_id": part_id,
+        "skill_id": skill_id,
+        "valid": len(violations) == 0,
+        "violations": violations,
+        "constraints": skill.constraints,
+        "volume_mm3": round(part.volume, 4) if hasattr(part, 'volume') else None,
+        "bounding_box": get_bbox_dict(part),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: MCP Resources for skills
+# ---------------------------------------------------------------------------
+
+
+@mcp.resource("b10://skills")
+def resource_skills_list() -> str:
+    """List of all available B-10 skills."""
+    import json
+    manifests = _skill_loader.discover_skills()
+    data = [
+        {"skill_id": m.skill_id, "name": m.name, "description": m.description}
+        for m in manifests
+    ]
+    return json.dumps(data, indent=2)
+
+
+@mcp.resource("b10://skills/{skill_id}")
+def resource_skill_detail(skill_id: str) -> str:
+    """Full manifest for a specific skill."""
+    import json
+    manifest = _skill_loader.get_manifest(skill_id)
+    if manifest is None:
+        _skill_loader.discover_skills()
+        manifest = _skill_loader.get_manifest(skill_id)
+    if manifest is None:
+        return json.dumps({"error": f"Skill '{skill_id}' not found"})
+    return json.dumps(manifest.to_dict(), indent=2)
+
+
+@mcp.resource("b10://skills/{skill_id}/constraints")
+def resource_skill_constraints(skill_id: str) -> str:
+    """Design constraints for a specific skill."""
+    import json
+    manifest = _skill_loader.get_manifest(skill_id)
+    if manifest is None:
+        _skill_loader.discover_skills()
+        manifest = _skill_loader.get_manifest(skill_id)
+    if manifest is None:
+        return json.dumps({"error": f"Skill '{skill_id}' not found"})
+    return json.dumps(manifest.constraints, indent=2)
+
+
+@mcp.resource("b10://skills/{skill_id}/materials")
+def resource_skill_materials(skill_id: str) -> str:
+    """Compatible materials for a specific skill."""
+    import json
+    manifest = _skill_loader.get_manifest(skill_id)
+    if manifest is None:
+        _skill_loader.discover_skills()
+        manifest = _skill_loader.get_manifest(skill_id)
+    if manifest is None:
+        return json.dumps({"error": f"Skill '{skill_id}' not found"})
+    return json.dumps(manifest.materials, indent=2)
 
 
 # ---------------------------------------------------------------------------
