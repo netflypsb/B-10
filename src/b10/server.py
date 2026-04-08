@@ -74,8 +74,33 @@ from b10.core.query import (
 )
 from b10.export.step import export_step
 from b10.export.stl import export_stl
+from b10.export.threemf import export_3mf, export_3mf_assembly
 from b10.utils.workspace import list_files
 from b10.skills.loader import SkillLoader
+from b10.validation.mesh_check import (
+    check_manifold,
+    check_normals,
+    check_watertight,
+    fill_holes,
+    fix_normals,
+    get_mesh_stats,
+    remove_degenerate,
+    repair_mesh,
+    simplify_mesh,
+)
+from b10.validation.wall_thickness import check_wall_thickness, get_thickness_map
+from b10.validation.overhang import (
+    check_overhangs,
+    estimate_support_volume,
+    suggest_orientation,
+)
+from b10.validation.build_volume import (
+    check_build_volume,
+    list_printer_profiles,
+    suggest_scaling,
+    suggest_splitting,
+)
+from b10.validation.printability import validate_printability, get_print_report
 
 # ---------------------------------------------------------------------------
 # Server instance
@@ -1013,6 +1038,312 @@ def b10_get_cross_section(
 
 
 # ---------------------------------------------------------------------------
+# Phase 4: Validation & mesh tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_check_watertight(part_id: str) -> dict[str, Any]:
+    """Check if a part's mesh is watertight (closed, no holes).
+
+    A watertight mesh is required for 3D printing.
+
+    Args:
+        part_id: The part to check.
+    """
+    return check_watertight(part_id)
+
+
+@mcp.tool()
+def b10_check_manifold(part_id: str) -> dict[str, Any]:
+    """Verify mesh is manifold (no degenerate geometry).
+
+    Args:
+        part_id: The part to check.
+    """
+    return check_manifold(part_id)
+
+
+@mcp.tool()
+def b10_check_normals(part_id: str) -> dict[str, Any]:
+    """Verify face normals are consistent (outward-facing).
+
+    Args:
+        part_id: The part to check.
+    """
+    return check_normals(part_id)
+
+
+@mcp.tool()
+def b10_get_mesh_stats(part_id: str) -> dict[str, Any]:
+    """Get mesh statistics: face count, vertex count, volume, surface area.
+
+    Args:
+        part_id: The part to analyze.
+    """
+    return get_mesh_stats(part_id)
+
+
+@mcp.tool()
+def b10_repair_mesh(part_id: str) -> dict[str, Any]:
+    """Auto-repair common mesh issues (holes, normals, degenerate faces).
+
+    Returns a new part with the repaired mesh.
+
+    Args:
+        part_id: The part to repair.
+    """
+    return repair_mesh(part_id)
+
+
+@mcp.tool()
+def b10_fill_holes(part_id: str) -> dict[str, Any]:
+    """Close holes in a mesh.
+
+    Args:
+        part_id: The part to repair.
+    """
+    return fill_holes(part_id)
+
+
+@mcp.tool()
+def b10_fix_normals(part_id: str) -> dict[str, Any]:
+    """Make all face normals consistent (outward-facing).
+
+    Args:
+        part_id: The part to repair.
+    """
+    return fix_normals(part_id)
+
+
+@mcp.tool()
+def b10_remove_degenerate(part_id: str) -> dict[str, Any]:
+    """Remove zero-area (degenerate) faces from mesh.
+
+    Args:
+        part_id: The part to repair.
+    """
+    return remove_degenerate(part_id)
+
+
+@mcp.tool()
+def b10_simplify_mesh(part_id: str, target_faces: int = 1000) -> dict[str, Any]:
+    """Reduce mesh face count while preserving shape.
+
+    Args:
+        part_id: The part to simplify.
+        target_faces: Target number of faces.
+    """
+    return simplify_mesh(part_id, target_faces)
+
+
+@mcp.tool()
+def b10_check_wall_thickness(
+    part_id: str,
+    min_thickness: float | None = None,
+    technology: str = "FDM",
+    sample_points: int = 500,
+) -> dict[str, Any]:
+    """Analyze wall thickness and flag areas below minimum.
+
+    Args:
+        part_id: Part to analyze.
+        min_thickness: Minimum acceptable thickness in mm (None=tech default).
+        technology: Printing technology (FDM, SLA, SLS, DMLS, SLM, MJF).
+        sample_points: Number of surface sample points.
+    """
+    return check_wall_thickness(part_id, min_thickness, technology, sample_points)
+
+
+@mcp.tool()
+def b10_get_thickness_map(
+    part_id: str, sample_points: int = 200
+) -> dict[str, Any]:
+    """Sample wall thickness at many points and return distribution.
+
+    Args:
+        part_id: Part to analyze.
+        sample_points: Number of sample points.
+    """
+    return get_thickness_map(part_id, sample_points)
+
+
+@mcp.tool()
+def b10_check_overhangs(
+    part_id: str, max_angle: float = 45.0, print_direction: str = "Z"
+) -> dict[str, Any]:
+    """Identify faces that overhang beyond the safe angle.
+
+    Args:
+        part_id: Part to analyze.
+        max_angle: Maximum unsupported overhang angle in degrees.
+        print_direction: Build direction axis (X, Y, or Z).
+    """
+    return check_overhangs(part_id, max_angle, print_direction)
+
+
+@mcp.tool()
+def b10_estimate_support_volume(
+    part_id: str, max_angle: float = 45.0, print_direction: str = "Z"
+) -> dict[str, Any]:
+    """Estimate the volume of support material needed.
+
+    Args:
+        part_id: Part to analyze.
+        max_angle: Max unsupported overhang angle.
+        print_direction: Build direction axis.
+    """
+    return estimate_support_volume(part_id, max_angle, print_direction)
+
+
+@mcp.tool()
+def b10_suggest_orientation(part_id: str) -> dict[str, Any]:
+    """Suggest optimal print orientation to minimize supports.
+
+    Tests X, Y, Z build directions and recommends the best one.
+
+    Args:
+        part_id: Part to analyze.
+    """
+    return suggest_orientation(part_id)
+
+
+@mcp.tool()
+def b10_check_build_volume(
+    part_id: str,
+    printer_profile: str | None = None,
+    x: float | None = None,
+    y: float | None = None,
+    z: float | None = None,
+) -> dict[str, Any]:
+    """Check if a part fits within a printer's build volume.
+
+    Args:
+        part_id: Part to check.
+        printer_profile: Named printer (e.g., 'ender3', 'bambu_x1c').
+        x: Custom build volume X mm (if no profile).
+        y: Custom build volume Y mm.
+        z: Custom build volume Z mm.
+    """
+    return check_build_volume(part_id, printer_profile, x, y, z)
+
+
+@mcp.tool()
+def b10_suggest_scaling(
+    part_id: str,
+    printer_profile: str | None = None,
+    x: float | None = None,
+    y: float | None = None,
+    z: float | None = None,
+) -> dict[str, Any]:
+    """Suggest a uniform scale factor to fit a part in the build volume.
+
+    Args:
+        part_id: Part to check.
+        printer_profile: Named printer profile.
+        x, y, z: Custom build volume dimensions.
+    """
+    return suggest_scaling(part_id, printer_profile, x, y, z)
+
+
+@mcp.tool()
+def b10_suggest_splitting(
+    part_id: str,
+    printer_profile: str | None = None,
+    x: float | None = None,
+    y: float | None = None,
+    z: float | None = None,
+) -> dict[str, Any]:
+    """Suggest split planes for an oversized part.
+
+    Args:
+        part_id: Part to check.
+        printer_profile: Named printer profile.
+        x, y, z: Custom build volume dimensions.
+    """
+    return suggest_splitting(part_id, printer_profile, x, y, z)
+
+
+@mcp.tool()
+def b10_list_printer_profiles() -> dict[str, Any]:
+    """List all built-in printer profiles with build volumes."""
+    return list_printer_profiles()
+
+
+@mcp.tool()
+def b10_validate_printability(
+    part_id: str,
+    technology: str = "FDM",
+    printer: str | None = None,
+    min_wall: float | None = None,
+) -> dict[str, Any]:
+    """Run comprehensive printability validation on a part.
+
+    Checks: watertight, manifold, normals, wall thickness, overhangs,
+    and build volume (if printer specified).
+
+    Args:
+        part_id: Part to validate.
+        technology: FDM, SLA, SLS, DMLS, SLM, or MJF.
+        printer: Printer profile name (optional).
+        min_wall: Override minimum wall thickness in mm.
+    """
+    return validate_printability(part_id, technology, printer, min_wall)
+
+
+@mcp.tool()
+def b10_get_print_report(
+    part_id: str, technology: str = "FDM"
+) -> dict[str, Any]:
+    """Generate a detailed printability report with mesh stats.
+
+    Args:
+        part_id: Part to report on.
+        technology: Printing technology.
+    """
+    return get_print_report(part_id, technology)
+
+
+@mcp.tool()
+def b10_export_3mf(
+    part_id: str,
+    filename: str,
+    material: str | None = None,
+    color: str | None = None,
+    unit: str = "mm",
+) -> dict[str, Any]:
+    """Export a part as 3MF file with manufacturing metadata.
+
+    3MF is the modern replacement for STL with material info, colors,
+    and smaller file sizes.
+
+    Args:
+        part_id: Part to export.
+        filename: Output filename (e.g., 'my_part.3mf').
+        material: Material name (e.g., 'PLA') — stored as metadata.
+        color: Hex color code (e.g., '#FF5733').
+        unit: Unit of measurement.
+    """
+    return export_3mf(part_id, filename, material, color, unit)
+
+
+@mcp.tool()
+def b10_export_3mf_assembly(
+    assembly_id: str,
+    filename: str,
+    material: str | None = None,
+) -> dict[str, Any]:
+    """Export a multi-part assembly as 3MF.
+
+    Args:
+        assembly_id: Assembly to export.
+        filename: Output filename.
+        material: Default material for all parts.
+    """
+    return export_3mf_assembly(assembly_id, filename, material)
+
+
+# ---------------------------------------------------------------------------
 # Phase 3: Skill management tools
 # ---------------------------------------------------------------------------
 
@@ -1203,6 +1534,40 @@ def resource_skill_materials(skill_id: str) -> str:
     if manifest is None:
         return json.dumps({"error": f"Skill '{skill_id}' not found"})
     return json.dumps(manifest.materials, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Printer profile resources
+# ---------------------------------------------------------------------------
+
+
+@mcp.resource("b10://printers")
+def resource_printers_list() -> str:
+    """List all built-in printer profiles."""
+    import json
+    from b10.validation.build_volume import PRINTER_PROFILES
+    data = [
+        {
+            "id": k,
+            "name": v["name"],
+            "technology": v["technology"],
+            "build_volume": {"x": v["build_x"], "y": v["build_y"], "z": v["build_z"]},
+        }
+        for k, v in PRINTER_PROFILES.items()
+    ]
+    return json.dumps(data, indent=2)
+
+
+@mcp.resource("b10://printers/{name}")
+def resource_printer_detail(name: str) -> str:
+    """Full profile for a specific printer."""
+    import json
+    from b10.validation.build_volume import PRINTER_PROFILES
+    key = name.lower().replace(" ", "_").replace("-", "_")
+    profile = PRINTER_PROFILES.get(key)
+    if profile is None:
+        return json.dumps({"error": f"Printer '{name}' not found"})
+    return json.dumps(profile, indent=2)
 
 
 # ---------------------------------------------------------------------------
