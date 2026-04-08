@@ -1,0 +1,57 @@
+# B-10 Internal Documents (not part of the open-source project)
+00.IDEA/
+01.PLAN-01/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+*.egg
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+Thumbs.db
+.DS_Store
+
+# B-10 workspace output
+b10-output/
+output/
+
+# CAD files (generated, not tracked)
+*.stl
+*.step
+*.stp
+*.3mf
+*.amf
+
+# Environment
+.env
+.env.local
+
+# Testing
+.coverage
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Distribution
+*.tar.gz
+*.whl
