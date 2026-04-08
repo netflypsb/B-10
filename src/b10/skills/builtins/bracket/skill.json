@@ -1,0 +1,22 @@
+{
+  "skill_id": "bracket-v1",
+  "name": "Structural Bracket",
+  "version": "1.0.0",
+  "description": "Design L-brackets, T-brackets, corner brackets, and gussets with mounting holes. Optimized for FDM layer orientation.",
+  "author": "B-10 Core",
+  "entry_point": "b10.skills.builtins.bracket.bracket_skill",
+  "constraints": {
+    "min_thickness": { "min": 3.0, "unit": "mm" },
+    "min_hole_edge_distance": { "min": 3.0, "unit": "mm" },
+    "max_unsupported_span": { "min": 0, "max": 50.0, "unit": "mm" }
+  },
+  "materials": ["PLA", "PETG", "ABS", "Nylon", "CF-Nylon", "CF-PETG"],
+  "manufacturing": ["FDM", "SLS"],
+  "tools": [
+    "create_l_bracket",
+    "create_t_bracket",
+    "create_corner_bracket",
+    "add_gusset",
+    "add_mounting_holes"
+  ]
+}
