@@ -101,6 +101,41 @@ from b10.validation.build_volume import (
     suggest_splitting,
 )
 from b10.validation.printability import validate_printability, get_print_report
+from b10.prompts.templates import (
+    design_part as design_part_prompt,
+    design_enclosure as design_enclosure_prompt,
+    validate_model as validate_model_prompt,
+    optimize_for_print as optimize_for_print_prompt,
+    design_from_reference as design_from_reference_prompt,
+)
+from b10.resources.materials import (
+    MATERIALS,
+    compare_materials,
+    get_material,
+    get_materials_by_technology,
+    list_materials,
+)
+from b10.resources.patterns import PATTERNS, get_pattern, list_patterns
+from b10.resources.standards import (
+    BEARINGS,
+    PIPES,
+    PORTS,
+    SCREWS,
+    get_bearing,
+    get_pipe,
+    get_port,
+    get_screw,
+)
+from b10.export.preview import render_cross_section, render_orthographic, render_preview
+from b10.core.session import (
+    clear_session,
+    duplicate_part,
+    get_session_summary,
+    list_parts,
+    rename_part,
+    undo_last,
+)
+from b10.core.errors import wrap_geometry_error
 
 # ---------------------------------------------------------------------------
 # Server instance
@@ -420,33 +455,6 @@ def b10_get_part_info(part_id: str) -> dict[str, Any]:
         info["face_count"] = None
         info["edge_count"] = None
     return info
-
-
-@mcp.tool()
-def b10_list_parts() -> dict[str, Any]:
-    """List all parts currently in the design session.
-
-    Returns a list of all registered parts with their IDs, volumes,
-    and bounding boxes.
-    """
-    parts = list_all_parts()
-    return {
-        "part_count": len(parts),
-        "parts": parts,
-    }
-
-
-@mcp.tool()
-def b10_clear_session() -> dict[str, Any]:
-    """Clear all parts from the current design session.
-
-    This removes all registered parts. Use this to start a fresh design.
-    """
-    count = clear_all_parts()
-    return {
-        "cleared_count": count,
-        "message": f"Session cleared. Removed {count} part(s).",
-    }
 
 
 @mcp.tool()
@@ -1568,6 +1576,272 @@ def resource_printer_detail(name: str) -> str:
     if profile is None:
         return json.dumps({"error": f"Printer '{name}' not found"})
     return json.dumps(profile, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Prompt templates
+# ---------------------------------------------------------------------------
+
+
+@mcp.prompt("design_part")
+def prompt_design_part(description: str, manufacturing: str = "FDM") -> list:
+    """Guide the agent through designing a general 3D-printable part.
+
+    Args:
+        description: Natural language description of the desired part.
+        manufacturing: Target manufacturing technology.
+    """
+    return design_part_prompt(description, manufacturing)
+
+
+@mcp.prompt("design_enclosure")
+def prompt_design_enclosure(
+    pcb_length: float,
+    pcb_width: float,
+    pcb_height: float,
+    ports: str = "",
+    components: str = "",
+) -> list:
+    """Guide through designing an electronics enclosure.
+
+    Args:
+        pcb_length: PCB length in mm.
+        pcb_width: PCB width in mm.
+        pcb_height: Total component height above PCB in mm.
+        ports: Comma-separated port types (e.g., "USB-C, HDMI").
+        components: Description of major components.
+    """
+    return design_enclosure_prompt(pcb_length, pcb_width, pcb_height, ports, components)
+
+
+@mcp.prompt("validate_model")
+def prompt_validate_model(part_id: str, technology: str = "FDM") -> list:
+    """Guide through validating and fixing a model for manufacturing.
+
+    Args:
+        part_id: The part to validate.
+        technology: Target manufacturing technology.
+    """
+    return validate_model_prompt(part_id, technology)
+
+
+@mcp.prompt("optimize_for_print")
+def prompt_optimize_for_print(part_id: str, priority: str = "quality") -> list:
+    """Guide through optimizing a part for best print results.
+
+    Args:
+        part_id: The part to optimize.
+        priority: "quality", "speed", "strength", or "material_saving".
+    """
+    return optimize_for_print_prompt(part_id, priority)
+
+
+@mcp.prompt("design_from_reference")
+def prompt_design_from_reference(description: str, measurements: str) -> list:
+    """Guide through designing a part based on real-world measurements.
+
+    Args:
+        description: What the part is and what it's for.
+        measurements: Key measurements in mm.
+    """
+    return design_from_reference_prompt(description, measurements)
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Material, pattern, and standard resources
+# ---------------------------------------------------------------------------
+
+
+@mcp.resource("b10://materials")
+def resource_materials_list() -> str:
+    """List all materials with basic properties."""
+    import json
+    return json.dumps(list_materials(), indent=2)
+
+
+@mcp.resource("b10://materials/{name}")
+def resource_material_detail(name: str) -> str:
+    """Full properties for a specific material."""
+    import json
+    mat = get_material(name)
+    if mat is None:
+        return json.dumps({"error": f"Material '{name}' not found", "available": list(MATERIALS.keys())})
+    return json.dumps(mat, indent=2)
+
+
+@mcp.resource("b10://materials/by-technology/{tech}")
+def resource_materials_by_tech(tech: str) -> str:
+    """Materials compatible with a manufacturing technology."""
+    import json
+    return json.dumps(get_materials_by_technology(tech), indent=2)
+
+
+@mcp.resource("b10://materials/compare/{mat1}/{mat2}")
+def resource_materials_compare(mat1: str, mat2: str) -> str:
+    """Side-by-side comparison of two materials."""
+    import json
+    return json.dumps(compare_materials(mat1, mat2), indent=2)
+
+
+@mcp.resource("b10://patterns")
+def resource_patterns_list() -> str:
+    """List all design patterns."""
+    import json
+    return json.dumps(list_patterns(), indent=2)
+
+
+@mcp.resource("b10://patterns/{name}")
+def resource_pattern_detail(name: str) -> str:
+    """Details for a specific design pattern."""
+    import json
+    pat = get_pattern(name)
+    if pat is None:
+        return json.dumps({"error": f"Pattern '{name}' not found", "available": list(PATTERNS.keys())})
+    return json.dumps(pat, indent=2)
+
+
+@mcp.resource("b10://standards/screws/{screw_type}")
+def resource_screw(screw_type: str) -> str:
+    """Dimensions for a metric screw size."""
+    import json
+    s = get_screw(screw_type)
+    if s is None:
+        return json.dumps({"error": f"Screw '{screw_type}' not found", "available": list(SCREWS.keys())})
+    return json.dumps(s, indent=2)
+
+
+@mcp.resource("b10://standards/ports/{port_type}")
+def resource_port(port_type: str) -> str:
+    """Cutout dimensions for a connector/port type."""
+    import json
+    p = get_port(port_type)
+    if p is None:
+        return json.dumps({"error": f"Port '{port_type}' not found", "available": list(PORTS.keys())})
+    return json.dumps(p, indent=2)
+
+
+@mcp.resource("b10://standards/bearings/{bearing_type}")
+def resource_bearing(bearing_type: str) -> str:
+    """Dimensions for a ball bearing type."""
+    import json
+    b = get_bearing(bearing_type)
+    if b is None:
+        return json.dumps({"error": f"Bearing '{bearing_type}' not found", "available": list(BEARINGS.keys())})
+    return json.dumps(b, indent=2)
+
+
+@mcp.resource("b10://standards/pipes/{pipe_standard}")
+def resource_pipe(pipe_standard: str) -> str:
+    """Dimensions for a pipe standard."""
+    import json
+    p = get_pipe(pipe_standard)
+    if p is None:
+        return json.dumps({"error": f"Pipe '{pipe_standard}' not found", "available": list(PIPES.keys())})
+    return json.dumps(p, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Preview rendering tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_render_preview(
+    part_id: str, view: str = "isometric", filename: str | None = None
+) -> dict[str, Any]:
+    """Generate an SVG preview of a part.
+
+    Args:
+        part_id: The part to render.
+        view: View angle — "isometric", "front", "back", "top",
+              "bottom", "left", "right".
+        filename: Output filename (default: auto-generated).
+    """
+    return render_preview(part_id, view, filename)
+
+
+@mcp.tool()
+def b10_render_orthographic(
+    part_id: str,
+    views: list[str] | None = None,
+    prefix: str | None = None,
+) -> dict[str, Any]:
+    """Generate multi-view engineering drawings as SVG files.
+
+    Args:
+        part_id: The part to render.
+        views: List of views (default: ["front", "top", "right"]).
+        prefix: Filename prefix.
+    """
+    return render_orthographic(part_id, views, prefix)
+
+
+@mcp.tool()
+def b10_render_cross_section(
+    part_id: str,
+    plane: str = "XZ",
+    offset: float = 0.0,
+    filename: str | None = None,
+) -> dict[str, Any]:
+    """Render a cross-section view as SVG.
+
+    Args:
+        part_id: The part to section.
+        plane: Cutting plane — "XY", "XZ", or "YZ".
+        offset: Offset from origin in mm.
+        filename: Output filename.
+    """
+    return render_cross_section(part_id, plane, offset, filename)
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Session management tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_list_parts() -> dict[str, Any]:
+    """List all parts in the current session with names, volumes, and bounding boxes."""
+    return list_parts()
+
+
+@mcp.tool()
+def b10_clear_session() -> dict[str, Any]:
+    """Remove all parts and reset the design session."""
+    return clear_session()
+
+
+@mcp.tool()
+def b10_rename_part(part_id: str, new_name: str) -> dict[str, Any]:
+    """Give a part a descriptive name.
+
+    Args:
+        part_id: The part to rename.
+        new_name: Human-readable name.
+    """
+    return rename_part(part_id, new_name)
+
+
+@mcp.tool()
+def b10_duplicate_part(part_id: str) -> dict[str, Any]:
+    """Create an independent copy of a part.
+
+    Args:
+        part_id: The part to duplicate.
+    """
+    return duplicate_part(part_id)
+
+
+@mcp.tool()
+def b10_get_session_summary() -> dict[str, Any]:
+    """Get an overview of the current session: part count, total volume, history."""
+    return get_session_summary()
+
+
+@mcp.tool()
+def b10_undo_last() -> dict[str, Any]:
+    """Remove the last created part from the session."""
+    return undo_last()
 
 
 # ---------------------------------------------------------------------------
