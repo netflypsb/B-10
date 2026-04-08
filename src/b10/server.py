@@ -25,6 +25,17 @@ from b10.core.operations import (
     boolean_union,
     shell,
     shell_open,
+    # Phase 2
+    add_counterbore_hole,
+    add_hole,
+    add_slot,
+    chamfer_edges,
+    extrude_sketch,
+    fillet_edges,
+    loft_sketches,
+    revolve_sketch,
+    split_part,
+    sweep_sketch,
 )
 from b10.core.transforms import (
     copy_part,
@@ -32,6 +43,34 @@ from b10.core.transforms import (
     move,
     rotate,
     scale_part,
+    # Phase 2
+    circular_pattern,
+    linear_pattern,
+    mirror_pattern,
+    rectangular_pattern,
+)
+from b10.core.sketches import (
+    sketch_circle,
+    sketch_polygon,
+    sketch_rectangle,
+    sketch_regular_polygon,
+    sketch_rounded_rectangle,
+    sketch_slot,
+    sketch_text,
+)
+from b10.core.assembly import (
+    add_to_assembly,
+    clear_assemblies,
+    create_assembly,
+    export_assembly_step,
+    list_assembly_parts,
+)
+from b10.core.query import (
+    check_interference,
+    get_cross_section,
+    get_edges,
+    get_faces,
+    measure_distance,
 )
 from b10.export.step import export_step
 from b10.export.stl import export_stl
@@ -391,6 +430,581 @@ def b10_list_exports() -> dict[str, Any]:
         "file_count": len(files),
         "files": files,
     }
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Sketch tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_sketch_rectangle(
+    width: float,
+    height: float,
+    plane: str = "XY",
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+) -> dict[str, Any]:
+    """Create a 2D rectangular sketch on the specified plane.
+
+    Sketches are used as inputs for extrude, revolve, loft, and sweep.
+
+    Args:
+        width: Width in mm.
+        height: Height in mm.
+        plane: Working plane — "XY"/"top", "XZ"/"front", "YZ"/"right".
+        x: Center X position in mm.
+        y: Center Y position in mm.
+        z: Center Z position in mm.
+    """
+    return sketch_rectangle(width, height, plane, x, y, z)
+
+
+@mcp.tool()
+def b10_sketch_circle(
+    radius: float,
+    plane: str = "XY",
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+) -> dict[str, Any]:
+    """Create a 2D circle sketch on the specified plane.
+
+    Args:
+        radius: Circle radius in mm.
+        plane: Working plane — "XY"/"top", "XZ"/"front", "YZ"/"right".
+        x: Center X position in mm.
+        y: Center Y position in mm.
+        z: Center Z position in mm.
+    """
+    return sketch_circle(radius, plane, x, y, z)
+
+
+@mcp.tool()
+def b10_sketch_polygon(
+    points: list[list[float]],
+    plane: str = "XY",
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+) -> dict[str, Any]:
+    """Create a 2D polygon sketch from vertex points.
+
+    Points are [x, y] coordinate pairs. The polygon is closed automatically.
+
+    Args:
+        points: List of [x, y] pairs in mm, e.g. [[0,0],[10,0],[5,10]].
+        plane: Working plane.
+        x: Position offset X in mm.
+        y: Position offset Y in mm.
+        z: Position offset Z in mm.
+    """
+    return sketch_polygon(points, plane, x, y, z)
+
+
+@mcp.tool()
+def b10_sketch_rounded_rectangle(
+    width: float,
+    height: float,
+    corner_radius: float,
+    plane: str = "XY",
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+) -> dict[str, Any]:
+    """Create a 2D rounded rectangle sketch.
+
+    Args:
+        width: Width in mm.
+        height: Height in mm.
+        corner_radius: Corner radius in mm.
+        plane: Working plane.
+        x: Center X position in mm.
+        y: Center Y position in mm.
+        z: Center Z position in mm.
+    """
+    return sketch_rounded_rectangle(width, height, corner_radius, plane, x, y, z)
+
+
+@mcp.tool()
+def b10_sketch_slot(
+    length: float,
+    width: float,
+    plane: str = "XY",
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+) -> dict[str, Any]:
+    """Create a 2D slot (oblong/stadium) sketch.
+
+    A slot is a rectangle with semicircular ends.
+
+    Args:
+        length: Overall length in mm (including rounded ends).
+        width: Width in mm.
+        plane: Working plane.
+        x: Center X position in mm.
+        y: Center Y position in mm.
+        z: Center Z position in mm.
+    """
+    return sketch_slot(length, width, plane, x, y, z)
+
+
+@mcp.tool()
+def b10_sketch_text(
+    text: str,
+    font_size: float,
+    font: str = "Arial",
+    plane: str = "XY",
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+) -> dict[str, Any]:
+    """Create a 2D text outline sketch that can be extruded into 3D.
+
+    Args:
+        text: The text string to create.
+        font_size: Font size in mm.
+        font: Font name (e.g., "Arial", "Courier").
+        plane: Working plane.
+        x: Position X in mm.
+        y: Position Y in mm.
+        z: Position Z in mm.
+    """
+    return sketch_text(text, font_size, font, plane, x, y, z)
+
+
+@mcp.tool()
+def b10_sketch_regular_polygon(
+    radius: float,
+    side_count: int,
+    plane: str = "XY",
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+) -> dict[str, Any]:
+    """Create a regular polygon sketch (hexagon, octagon, etc.).
+
+    Args:
+        radius: Circumscribed circle radius in mm.
+        side_count: Number of sides (3=triangle, 6=hexagon, 8=octagon).
+        plane: Working plane.
+        x: Center X position in mm.
+        y: Center Y position in mm.
+        z: Center Z position in mm.
+    """
+    return sketch_regular_polygon(radius, side_count, plane, x, y, z)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Edge modification tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_fillet(
+    part_id: str, radius: float, edge_filter: str = "all"
+) -> dict[str, Any]:
+    """Round edges of a part with a fillet.
+
+    Args:
+        part_id: The part to modify.
+        radius: Fillet radius in mm.
+        edge_filter: Which edges — "all", "top", "bottom", "vertical",
+            "front", "back", "left", "right", "longest", "shortest".
+    """
+    return fillet_edges(part_id, radius, edge_filter)
+
+
+@mcp.tool()
+def b10_chamfer(
+    part_id: str, length: float, edge_filter: str = "all"
+) -> dict[str, Any]:
+    """Bevel edges of a part with a chamfer.
+
+    Args:
+        part_id: The part to modify.
+        length: Chamfer length in mm.
+        edge_filter: Which edges — "all", "top", "bottom", "vertical",
+            "front", "back", "left", "right", "longest", "shortest".
+    """
+    return chamfer_edges(part_id, length, edge_filter)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Advanced shape operation tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_extrude(
+    part_id: str,
+    amount: float,
+    taper: float = 0.0,
+    both: bool = False,
+) -> dict[str, Any]:
+    """Extrude a 2D sketch into a 3D solid.
+
+    Args:
+        part_id: The 2D sketch part to extrude.
+        amount: Extrusion distance in mm.
+        taper: Taper/draft angle in degrees (0 = straight).
+        both: If True, extrude in both directions.
+    """
+    return extrude_sketch(part_id, amount, taper, both)
+
+
+@mcp.tool()
+def b10_revolve(
+    part_id: str, axis: str = "Y", arc: float = 360.0
+) -> dict[str, Any]:
+    """Revolve a 2D sketch around an axis to create a solid of revolution.
+
+    The sketch should be offset from the axis. For example, a rectangle
+    at X=10 revolved around Y creates a ring.
+
+    Args:
+        part_id: The 2D sketch part to revolve.
+        axis: Revolution axis — "X", "Y", or "Z".
+        arc: Revolution angle in degrees (360 = full revolution).
+    """
+    return revolve_sketch(part_id, axis, arc)
+
+
+@mcp.tool()
+def b10_loft(
+    part_ids: list[str], ruled: bool = False
+) -> dict[str, Any]:
+    """Create a solid by lofting between cross-section profiles.
+
+    Profiles should be 2D sketches at different positions (e.g., different
+    Z heights). Minimum 2 profiles required.
+
+    Args:
+        part_ids: List of 2D sketch part_ids (at least 2).
+        ruled: If True, straight transitions. If False, smooth.
+    """
+    return loft_sketches(part_ids, ruled)
+
+
+@mcp.tool()
+def b10_sweep(
+    profile_part_id: str, path_part_id: str
+) -> dict[str, Any]:
+    """Sweep a 2D profile along a path to create a solid.
+
+    Args:
+        profile_part_id: The 2D sketch face to sweep.
+        path_part_id: The path (edge/wire) to sweep along.
+    """
+    return sweep_sketch(profile_part_id, path_part_id)
+
+
+@mcp.tool()
+def b10_split(
+    part_id: str, plane: str = "XZ", keep: str = "top"
+) -> dict[str, Any]:
+    """Split a part with a cutting plane, keeping one half.
+
+    Args:
+        part_id: The part to split.
+        plane: Cutting plane — "XY", "XZ", or "YZ".
+        keep: Which half to keep — "top" or "bottom".
+    """
+    return split_part(part_id, plane, keep)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Hole & fastener tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_add_hole(
+    part_id: str,
+    radius: float,
+    depth: float,
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+    direction: str = "Z-",
+) -> dict[str, Any]:
+    """Drill a cylindrical hole into a part.
+
+    Args:
+        part_id: The part to drill into.
+        radius: Hole radius in mm.
+        depth: Hole depth in mm.
+        x: Hole center X position in mm.
+        y: Hole center Y position in mm.
+        z: Hole top Z position in mm.
+        direction: Drill direction — "Z-", "Z+", "X-", "X+", "Y-", "Y+".
+    """
+    return add_hole(part_id, radius, depth, x, y, z, direction)
+
+
+@mcp.tool()
+def b10_add_counterbore_hole(
+    part_id: str,
+    hole_radius: float,
+    hole_depth: float,
+    cb_radius: float,
+    cb_depth: float,
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+) -> dict[str, Any]:
+    """Add a counterbore hole (stepped hole for socket head cap screws).
+
+    Drills downward from (x, y, z) in the -Z direction.
+
+    Args:
+        part_id: The part to drill into.
+        hole_radius: Main hole radius in mm.
+        hole_depth: Main hole depth in mm.
+        cb_radius: Counterbore (wider) radius in mm.
+        cb_depth: Counterbore depth in mm.
+        x: Hole center X position in mm.
+        y: Hole center Y position in mm.
+        z: Hole top Z position in mm.
+    """
+    return add_counterbore_hole(
+        part_id, hole_radius, hole_depth, cb_radius, cb_depth, x, y, z
+    )
+
+
+@mcp.tool()
+def b10_add_slot(
+    part_id: str,
+    length: float,
+    width: float,
+    depth: float,
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+    direction: str = "X",
+) -> dict[str, Any]:
+    """Cut a rectangular slot (channel) into a part.
+
+    Args:
+        part_id: The part to cut into.
+        length: Slot length in mm.
+        width: Slot width in mm.
+        depth: Slot depth in mm.
+        x: Slot center X in mm.
+        y: Slot center Y in mm.
+        z: Slot top Z in mm.
+        direction: Slot runs along this axis — "X" or "Y".
+    """
+    return add_slot(part_id, length, width, depth, x, y, z, direction)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Pattern tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_linear_pattern(
+    part_id: str,
+    direction: str = "X",
+    spacing: float = 10.0,
+    count: int = 3,
+) -> dict[str, Any]:
+    """Repeat a part in a straight line.
+
+    Args:
+        part_id: The part to pattern.
+        direction: Axis — "X", "Y", or "Z".
+        spacing: Distance between centers in mm.
+        count: Total number of copies (including original).
+    """
+    return linear_pattern(part_id, direction, spacing, count)
+
+
+@mcp.tool()
+def b10_rectangular_pattern(
+    part_id: str,
+    x_spacing: float = 10.0,
+    y_spacing: float = 10.0,
+    x_count: int = 3,
+    y_count: int = 3,
+) -> dict[str, Any]:
+    """Repeat a part in a rectangular grid on the XY plane.
+
+    Args:
+        part_id: The part to pattern.
+        x_spacing: Spacing along X in mm.
+        y_spacing: Spacing along Y in mm.
+        x_count: Number of columns along X.
+        y_count: Number of rows along Y.
+    """
+    return rectangular_pattern(part_id, x_spacing, y_spacing, x_count, y_count)
+
+
+@mcp.tool()
+def b10_circular_pattern(
+    part_id: str,
+    count: int,
+    radius: float = 0.0,
+    axis: str = "Z",
+    full_angle: float = 360.0,
+) -> dict[str, Any]:
+    """Repeat a part in a circular arrangement around an axis.
+
+    Args:
+        part_id: The part to pattern.
+        count: Number of copies (including original).
+        radius: Distance from center axis in mm (0 = rotate in place).
+        axis: Rotation axis — "X", "Y", or "Z".
+        full_angle: Total angle span in degrees (360 = full circle).
+    """
+    return circular_pattern(part_id, count, radius, axis, full_angle)
+
+
+@mcp.tool()
+def b10_mirror_pattern(
+    part_id: str, plane: str = "YZ"
+) -> dict[str, Any]:
+    """Mirror a part and fuse it with the original (symmetric design).
+
+    Args:
+        part_id: The part to mirror-pattern.
+        plane: Mirror plane — "XY", "XZ", or "YZ".
+    """
+    return mirror_pattern(part_id, plane)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Assembly tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_create_assembly(name: str) -> dict[str, Any]:
+    """Create a new empty assembly to group multiple parts.
+
+    Args:
+        name: Human-readable assembly name.
+    """
+    return create_assembly(name)
+
+
+@mcp.tool()
+def b10_add_to_assembly(
+    assembly_id: str,
+    part_id: str,
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+    rx: float = 0.0,
+    ry: float = 0.0,
+    rz: float = 0.0,
+    label: str = "",
+) -> dict[str, Any]:
+    """Add a part to an assembly at a specific position and orientation.
+
+    Args:
+        assembly_id: The assembly to add to.
+        part_id: The part to add.
+        x: X position in mm.
+        y: Y position in mm.
+        z: Z position in mm.
+        rx: Rotation around X in degrees.
+        ry: Rotation around Y in degrees.
+        rz: Rotation around Z in degrees.
+        label: Optional label for this component.
+    """
+    return add_to_assembly(assembly_id, part_id, x, y, z, rx, ry, rz, label)
+
+
+@mcp.tool()
+def b10_list_assembly_parts(assembly_id: str) -> dict[str, Any]:
+    """List all parts in an assembly with their positions.
+
+    Args:
+        assembly_id: The assembly to inspect.
+    """
+    return list_assembly_parts(assembly_id)
+
+
+@mcp.tool()
+def b10_export_assembly_step(
+    assembly_id: str, filename: str
+) -> dict[str, Any]:
+    """Export a full assembly as a single STEP file.
+
+    Args:
+        assembly_id: The assembly to export.
+        filename: Output filename (e.g., 'my_assembly.step').
+    """
+    return export_assembly_step(assembly_id, filename)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Query & inspection tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def b10_get_faces(part_id: str) -> dict[str, Any]:
+    """List all faces of a part with area, center, normal, and geometry type.
+
+    Args:
+        part_id: The part to inspect.
+    """
+    return get_faces(part_id)
+
+
+@mcp.tool()
+def b10_get_edges(part_id: str) -> dict[str, Any]:
+    """List all edges of a part with length, center, and geometry type.
+
+    Args:
+        part_id: The part to inspect.
+    """
+    return get_edges(part_id)
+
+
+@mcp.tool()
+def b10_measure_distance(
+    part_id_a: str, part_id_b: str
+) -> dict[str, Any]:
+    """Measure the minimum distance between two parts.
+
+    Args:
+        part_id_a: First part.
+        part_id_b: Second part.
+    """
+    return measure_distance(part_id_a, part_id_b)
+
+
+@mcp.tool()
+def b10_check_interference(
+    part_id_a: str, part_id_b: str
+) -> dict[str, Any]:
+    """Check if two parts overlap (interfere).
+
+    Args:
+        part_id_a: First part.
+        part_id_b: Second part.
+    """
+    return check_interference(part_id_a, part_id_b)
+
+
+@mcp.tool()
+def b10_get_cross_section(
+    part_id: str, plane: str = "XY", offset: float = 0.0
+) -> dict[str, Any]:
+    """Get a 2D cross-section of a part at a specified plane.
+
+    Args:
+        part_id: The part to section.
+        plane: Cutting plane — "XY", "XZ", or "YZ".
+        offset: Offset from origin along the plane normal in mm.
+    """
+    return get_cross_section(part_id, plane, offset)
 
 
 # ---------------------------------------------------------------------------
